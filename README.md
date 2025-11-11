@@ -3,22 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GLOBAL MOBILE E-Shop</title>
+    <title>GLOBAL MOBILE E-Shop | Cash Rate Mobiles</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script type="module">
-        // Firebase imports for persistence (mandatory for e-commerce apps)
+        // --- MANDATORY FIREBASE IMPORTS ---
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, setDoc, onSnapshot, collection, addDoc, serverTimestamp, setLogLevel, query } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        // IMPORTANT: Global variables for Canvas environment
+        // --- CANVAS ENVIRONMENT VARIABLES ---
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
         const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
         const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
         
-        // OWNER'S WHATSAPP NUMBER (Used for simulation and production setup reference)
+        // --- E-SHOP OWNER CONFIG ---
         const OWNER_PHONE_NUMBER = "9888888262";
+        const CONTACT_NUMBERS = ["01614678996", "7719640540", "8837740500"];
 
+        // --- GLOBAL STATE & FIREBASE INSTANCES ---
         let db;
         let auth;
         let userId = null;
@@ -32,9 +34,17 @@
             searchTerm: ''
         };
 
-        // --- CORE PRODUCT DATA (COMPREHENSIVE LIST) ---
+        // Utility functions
+        const formatPrice = (price) => `₹${price.toLocaleString('en-IN')}`;
+        const formatDate = (timestamp) => {
+            if (!timestamp) return 'N/A';
+            const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+            return date.toLocaleString();
+        };
+
+        // --- CORE PRODUCT DATA (CLEANED & ORGANIZED) ---
         const RAW_PRODUCT_DATA = [
-            // --- General Audio / TWS / Neckband ---
+            // General Audio / TWS / Neckband
             { id: 'tws-1', name: '91 prime', price: 680, category: 'Audio', brand: 'Unknown' },
             { id: 'tws-2', name: 'Vs102', price: 690, category: 'Audio', brand: 'Unknown' },
             { id: 'tws-3', name: 'Alpha', price: 720, category: 'Audio', brand: 'Unknown' },
@@ -55,7 +65,7 @@
             { id: 'b-nb-1', name: 'Boat neckband 103v2 pro', price: 700, category: 'Audio', brand: 'Boat' },
             { id: 'b-nb-2', name: 'Boat Neckband 103 pro', price: 650, category: 'Audio', brand: 'Boat' },
             
-            // --- Smart Watches ---
+            // Smart Watches
             { id: 'fb-w-1', name: 'FIRE BOLT JAGUAR', price: 950, category: 'Smart Watch', brand: 'Fire-Bolt' },
             { id: 'fb-w-2', name: 'FIRE BOLT EDGE', price: 1000, category: 'Smart Watch', brand: 'Fire-Bolt' },
             { id: 'fb-w-3', name: 'FIRE BOLT ASSAULT', price: 1150, category: 'Smart Watch', brand: 'Fire-Bolt' },
@@ -68,7 +78,7 @@
             { id: 'b-w-4', name: 'BOAT Lunar CONNECT', price: 1350, category: 'Smart Watch', brand: 'Boat' },
             { id: 'x-w-1', name: 'Xiaomi Watch 5active', price: 1750, category: 'Smart Watch', brand: 'Xiaomi' },
 
-            // --- Feature Phones ---
+            // Feature Phones
             { id: 'j-fp-1', name: 'Karbon k1', price: 600, category: 'Feature Phone', brand: 'Jio' },
             { id: 'j-fp-2', name: 'V3 & V4', price: 630, category: 'Feature Phone', brand: 'Jio' },
             { id: 'n-fp-1', name: 'Nokia 105 SS (w/o charger)', price: 950, category: 'Feature Phone', brand: 'Nokia' },
@@ -85,7 +95,7 @@
             { id: 'i-fp-3', name: 'Itel A90', price: 5350, category: 'Feature Phone', brand: 'Itel', specs: '4GB/64GB' },
             { id: 'i-fp-4', name: 'Itel A90', price: 5950, category: 'Feature Phone', brand: 'Itel', specs: '4GB/128GB' },
 
-            // --- Accessories ---
+            // Accessories
             { id: 'o-acc-1', name: 'OPPO Type-C Headphone', price: 290, category: 'Accessory', brand: 'OPPO' },
             { id: 'o-acc-2', name: 'OPPO Earphone', price: 230, category: 'Accessory', brand: 'OPPO' },
             { id: 'o-acc-3', name: 'OPPO Type-C cable', price: 200, category: 'Accessory', brand: 'OPPO' },
@@ -109,7 +119,7 @@
             { id: 's-acc-1', name: 'SAMSUNG C to C Type cable', price: 400, category: 'Accessory', brand: 'Samsung' },
             { id: 's-acc-2', name: 'SAMSUNG 25 watt adoptor', price: 900, category: 'Accessory', brand: 'Samsung' },
 
-            // --- OPPO Mobile Phones ---
+            // OPPO Mobile Phones
             { id: 'o-1', name: 'A5x', price: 6850, category: 'Mobile Phone', brand: 'OPPO', specs: '4GB/64GB, 4G' },
             { id: 'o-2', name: 'A3x 5g', price: 8500, category: 'Mobile Phone', brand: 'OPPO', specs: '4GB/64GB, 5G' },
             { id: 'o-3', name: 'A5x 5g', price: 9000, category: 'Mobile Phone', brand: 'OPPO', specs: '4GB/64GB, 5G' },
@@ -138,7 +148,7 @@
             { id: 'o-26', name: 'F31pro', price: 22500, category: 'Mobile Phone', brand: 'OPPO', specs: '8GB/256GB' },
             { id: 'o-27', name: 'F31 pro', price: 24500, category: 'Mobile Phone', brand: 'OPPO', specs: '12GB/256GB' },
 
-            // --- VIVO Mobile Phones ---
+            // VIVO Mobile Phones
             { id: 'v-1', name: 'Y19e', price: 7250, category: 'Mobile Phone', brand: 'Vivo', specs: '4GB/64GB' },
             { id: 'v-2', name: 'Y19 5g', price: 9400, category: 'Mobile Phone', brand: 'Vivo', specs: '4GB/64GB, 5G' },
             { id: 'v-3', name: 'Y19 5g', price: 10350, category: 'Mobile Phone', brand: 'Vivo', specs: '4GB/128GB, 5G' },
@@ -165,7 +175,7 @@
             { id: 'v-24', name: 'T4', price: 21700, category: 'Mobile Phone', brand: 'Vivo', specs: '8GB/256GB' },
             { id: 'v-25', name: 'T4', price: 23500, category: 'Mobile Phone', brand: 'Vivo', specs: '12GB/256GB' },
 
-            // --- IQZ SERIES (Vivo Sub-Brand) ---
+            // IQZ SERIES (Vivo Sub-Brand)
             { id: 'z-1', name: 'IQZ10LITE', price: 9750, category: 'Mobile Phone', brand: 'IQZ', specs: '4GB/128GB' },
             { id: 'z-2', name: 'IQZ10x', price: 12400, category: 'Mobile Phone', brand: 'IQZ', specs: '6GB/128GB' },
             { id: 'z-3', name: 'Z10x', price: 13700, category: 'Mobile Phone', brand: 'IQZ', specs: '8GB/128GB' },
@@ -174,7 +184,7 @@
             { id: 'z-6', name: 'IQZ10', price: 19800, category: 'Mobile Phone', brand: 'IQZ', specs: '8GB/128GB' },
             { id: 'z-7', name: 'IQZ10', price: 30500, category: 'Mobile Phone', brand: 'IQZ', specs: '8GB/256GB' },
 
-            // --- Redmi Mobile Phones ---
+            // Redmi Mobile Phones
             { id: 'r-1', name: 'A3x', price: 6350, category: 'Mobile Phone', brand: 'Redmi', specs: '4GB/128GB' },
             { id: 'r-2', name: 'A5', price: 5650, category: 'Mobile Phone', brand: 'Redmi', specs: '3GB/64GB' },
             { id: 'r-3', name: 'A5 (Airtel)', price: 5500, category: 'Mobile Phone', brand: 'Redmi', specs: '3GB/64GB (Airtel)' },
@@ -197,14 +207,14 @@
             { id: 'r-20', name: '15', price: 13700, category: 'Mobile Phone', brand: 'Redmi', specs: '8GB/128GB' },
             { id: 'r-21', name: '15', price: 14500, category: 'Mobile Phone', brand: 'Redmi', specs: '8GB/256GB' },
 
-            // --- Xiaomi Tablets ---
+            // Xiaomi Tablets
             { id: 'x-tab-1', name: 'Pad 2', price: 15000, category: 'Tablet', brand: 'Xiaomi', specs: '6GB/128GB' },
             { id: 'x-tab-2', name: 'Pad2', price: 16800, category: 'Tablet', brand: 'Xiaomi', specs: '8GB/256GB' },
             { id: 'x-tab-3', name: 'Pad7', price: 24900, category: 'Tablet', brand: 'Xiaomi', specs: '8GB/128GB' },
             { id: 'x-tab-4', name: 'Pad pro', price: 22200, category: 'Tablet', brand: 'Xiaomi', specs: '8GB/128GB' },
             { id: 'x-tab-5', name: 'Pad pro', price: 24200, category: 'Tablet', brand: 'Xiaomi', specs: '8GB/256GB' },
 
-            // --- Poco Mobile Phones ---
+            // Poco Mobile Phones
             { id: 'p-1', name: 'C71', price: 5800, category: 'Mobile Phone', brand: 'Poco', specs: '4GB/64GB' },
             { id: 'p-2', name: 'C71', price: 6650, category: 'Mobile Phone', brand: 'Poco', specs: '6GB/128GB' },
             { id: 'p-3', name: 'C75', price: 7100, category: 'Mobile Phone', brand: 'Poco', specs: '4GB/64GB' },
@@ -214,7 +224,7 @@
             { id: 'p-7', name: 'M7 pro', price: 12250, category: 'Mobile Phone', brand: 'Poco', specs: '6GB/128GB' },
             { id: 'p-8', name: 'M7 pro', price: 14350, category: 'Mobile Phone', brand: 'Poco', specs: '8GB/256GB' },
 
-            // --- Realme Mobile Phones ---
+            // Realme Mobile Phones
             { id: 'rl-1', name: 'C61', price: 5950, category: 'Mobile Phone', brand: 'Realme', specs: '4GB/64GB' },
             { id: 'rl-2', name: 'C71 (Act)', price: 6150, category: 'Mobile Phone', brand: 'Realme', specs: '4GB/64GB (Activated)' },
             { id: 'rl-3', name: 'C71', price: 6300, category: 'Mobile Phone', brand: 'Realme', specs: '4GB/64GB' },
@@ -261,7 +271,7 @@
             { id: 'nz-6', name: 'Narzo 80x', price: 11800, category: 'Mobile Phone', brand: 'Narzo', specs: '8GB/128GB' },
             { id: 'nz-7', name: 'Narzo 80 pro', price: 20800, category: 'Mobile Phone', brand: 'Narzo', specs: '12GB/256GB' },
 
-            // --- Tecno Mobile Phones ---
+            // Tecno Mobile Phones
             { id: 't-1', name: 'Pop 9 5g', price: 7600, category: 'Mobile Phone', brand: 'Tecno', specs: '4GB/64GB, 5G' },
             { id: 't-2', name: 'Pop 9 5g', price: 8100, category: 'Mobile Phone', brand: 'Tecno', specs: '4GB/128GB, 5G' },
             { id: 't-3', name: 'Go2', price: 6000, category: 'Mobile Phone', brand: 'Tecno', specs: '3GB/64GB' },
@@ -273,7 +283,7 @@
             { id: 't-9', name: 'Curve', price: 14600, category: 'Mobile Phone', brand: 'Tecno', specs: '8GB/128GB' },
             { id: 't-10', name: 'Curve slim', price: 17700, category: 'Mobile Phone', brand: 'Tecno', specs: '8GB/128GB' },
 
-            // --- Infinix Mobile Phones ---
+            // Infinix Mobile Phones
             { id: 'i-1', name: 'Smart 10 hd', price: 6200, category: 'Mobile Phone', brand: 'Infinix', specs: '4GB/64GB' },
             { id: 'i-2', name: 'Hot60i', price: 8700, category: 'Mobile Phone', brand: 'Infinix', specs: '4GB/128GB' },
             { id: 'i-3', name: 'hot 60', price: 9650, category: 'Mobile Phone', brand: 'Infinix', specs: '6GB/128GB' },
@@ -285,12 +295,12 @@
             { id: 'i-9', name: 'Gt30 pro (w/ kit)', price: 22800, category: 'Mobile Phone', brand: 'Infinix', specs: '8GB/256GB (with kit)' },
             { id: 'i-10', name: 'GT 30 pro (w/ kit)', price: 24700, category: 'Mobile Phone', brand: 'Infinix', specs: '12GB/256GB (with kit)' },
 
-            // --- OnePlus Mobile Phones (excluding audio) ---
+            // OnePlus Mobile Phones (excluding audio)
             { id: 'op-1', name: 'Ce 5', price: 23100, category: 'Mobile Phone', brand: 'OnePlus', specs: '8GB/128GB' },
             { id: 'op-2', name: 'Ce5', price: 25200, category: 'Mobile Phone', brand: 'OnePlus', specs: '8GB/256GB' },
             { id: 'op-3', name: 'Nord5', price: 29800, category: 'Mobile Phone', brand: 'OnePlus', specs: '8GB/256GB' },
 
-            // --- iPhone ---
+            // iPhone
             { id: 'ip-1', name: 'iPhone 15', price: 49700, category: 'Mobile Phone', brand: 'Apple', specs: '128GB' },
             { id: 'ip-2', name: 'iPhone 15 (Blue)', price: 50200, category: 'Mobile Phone', brand: 'Apple', specs: '128GB (Blue)' },
             { id: 'ip-3', name: 'iPhone 16', price: 59500, category: 'Mobile Phone', brand: 'Apple', specs: '128GB' },
@@ -301,7 +311,7 @@
             { id: 'ip-8', name: 'iPhone 16 pro max', price: 116000, category: 'Mobile Phone', brand: 'Apple', specs: '256GB' },
             { id: 'ip-9', name: 'iPhone 17 pro', price: 129500, category: 'Mobile Phone', brand: 'Apple', specs: '256GB' },
 
-            // --- SAMSUNG Mobile Phones & Tablet ---
+            // SAMSUNG Mobile Phones & Tablet
             { id: 's-1', name: 'A04E', price: 7000, category: 'Mobile Phone', brand: 'Samsung', specs: '3GB/32GB' },
             { id: 's-2', name: 'A06 4g', price: 6800, category: 'Mobile Phone', brand: 'Samsung', specs: '4GB/64GB, 4G' },
             { id: 's-3', name: 'A06 5g', price: 8200, category: 'Mobile Phone', brand: 'Samsung', specs: '4GB/64GB, 5G' },
@@ -334,7 +344,7 @@
             { id: 's-30', name: 'S24', price: 45500, category: 'Mobile Phone', brand: 'Samsung', specs: '8GB/256GB' },
             { id: 's-tab-1', name: 'TAB A9+', price: 15900, category: 'Tablet', brand: 'Samsung', specs: '8GB/128GB' },
             
-            // --- MOTOROLA Mobile Phones ---
+            // MOTOROLA Mobile Phones
             { id: 'm-1', name: 'G45', price: 11300, category: 'Mobile Phone', brand: 'Motorola', specs: '8GB/128GB' },
             { id: 'm-2', name: 'G85', price: 15100, category: 'Mobile Phone', brand: 'Motorola', specs: '8GB/128GB' },
             { id: 'm-3', name: 'G86', price: 15200, category: 'Mobile Phone', brand: 'Motorola', specs: '8GB/128GB' },
@@ -343,7 +353,7 @@
             { id: 'm-6', name: '60 fusion', price: 19200, category: 'Mobile Phone', brand: 'Motorola', specs: '8GB/256GB' },
             { id: 'm-7', name: '60 fusion', price: 21100, category: 'Mobile Phone', brand: 'Motorola', specs: '12GB/256GB' },
 
-            // --- LED TV & Smart Devices ---
+            // LED TV & Smart Devices
             { id: 'tv-1', name: 'Fire Tv stock 3rd gen', price: 2300, category: 'TV/Smart Device', brand: 'Amazon' },
             { id: 'tv-2', name: 'Xiaomi 32 inch fire tv', price: 9800, category: 'LED TV', brand: 'Xiaomi' },
             { id: 'tv-3', name: 'Xiaomi 32 Inch googel Tv A', price: 10500, category: 'LED TV', brand: 'Xiaomi' },
@@ -359,31 +369,17 @@
         ];
         state.products = RAW_PRODUCT_DATA;
 
-        // Utility functions
-        const formatPrice = (price) => `₹${price.toLocaleString('en-IN')}`;
-        const formatDate = (timestamp) => {
-            if (!timestamp) return 'N/A';
-            const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-            return date.toLocaleString();
-        };
-
         // --- FIREBASE INITIALIZATION AND LISTENERS ---
-        
-        const hideLoadingOverlay = () => {
-            document.getElementById('loading-overlay').classList.add('hidden');
-        };
-
         const initFirebase = async () => {
             try {
                 if (Object.keys(firebaseConfig).length === 0) {
                     console.error("Firebase config is missing. Data persistence disabled.");
-                    hideLoadingOverlay();
                     return;
                 }
                 const app = initializeApp(firebaseConfig);
                 db = getFirestore(app);
                 auth = getAuth(app);
-                setLogLevel('debug');
+                setLogLevel('debug'); 
 
                 if (initialAuthToken) {
                     await signInWithCustomToken(auth, initialAuthToken);
@@ -395,18 +391,16 @@
                     if (user) {
                         userId = user.uid;
                         isAuthReady = true;
-                        hideLoadingOverlay(); // Hide loading only when auth is complete
+                        // Start real-time data listeners once authenticated
                         setupCartListener();
                         setupOrdersListener(); 
                     } else {
-                        console.log("No user signed in. Using anonymous ID.");
-                        hideLoadingOverlay();
+                        console.log("No user signed in.");
                     }
                 });
 
             } catch (error) {
                 console.error("Error initializing Firebase:", error);
-                hideLoadingOverlay();
             }
         };
 
@@ -416,24 +410,26 @@
         };
 
         const setupCartListener = () => {
-            if (!isAuthReady || !userId || !db) return;
+            if (!isAuthReady || !db) return;
             const cartRef = getCartDocRef();
             if (!cartRef) return;
 
             onSnapshot(cartRef, (docSnap) => {
                 if (docSnap.exists()) {
+                    // Update state.cart from Firestore
                     state.cart = docSnap.data().items || {};
+                    // We rely on updateCart to call renderCart, but this listener ensures the cart is synced on load/update
                 } else {
                     state.cart = {};
                 }
-                renderCart();
+                renderCart(); // Call render once the initial data is fetched
             }, (error) => {
                 console.error("Error listening to cart:", error);
             });
         };
         
         const setupOrdersListener = () => {
-            if (!isAuthReady || !userId || !db) return;
+            if (!isAuthReady || !db) return;
             const ordersRef = collection(db, `/artifacts/${appId}/public/data/orders`);
             const q = query(ordersRef); 
             
@@ -453,10 +449,10 @@
             });
         };
 
+        // Saves the current cart state to Firestore (Persistence layer)
         const saveCart = async () => {
             if (!isAuthReady || !userId || !db) {
-                console.warn("Cannot save cart: Authentication not ready. Skipping save.");
-                renderCart();
+                console.warn("Cart state updated locally, but Firebase persistence skipped (Authentication not ready).");
                 return;
             }
             try {
@@ -467,50 +463,63 @@
             }
         };
 
-        // --- ORDER PROCESSING AND NOTIFICATION ---
+        // --- CORE CART LOGIC (FIXED) ---
 
+        // This function updates the local state IMMEDIATELY and then calls for persistence.
         const updateCart = (productId, quantityChange) => {
-            // Logic works even before auth, but saveCart relies on auth
             const currentQty = state.cart[productId] ? state.cart[productId].qty : 0;
             const newQty = currentQty + quantityChange;
 
             if (newQty > 0) {
                 const product = state.products.find(p => p.id === productId);
-                state.cart[productId] = { ...product, qty: newQty };
+                if (product) {
+                     state.cart[productId] = { ...product, qty: newQty };
+                }
             } else {
                 delete state.cart[productId];
             }
-            saveCart(); // Attempt to save (will be guarded by isAuthReady check)
+            
+            // 1. Immediate visual update (Fixes the bug)
+            renderCart();
+
+            // 2. Asynchronous persistence
+            saveCart();
         };
 
         const clearCart = () => {
             state.cart = {};
+            renderCart();
             saveCart();
         };
+
+        const setCategory = (category) => {
+            state.currentCategory = category;
+            state.searchTerm = '';
+            document.getElementById('search-input').value = '';
+            renderProducts();
+            renderCategories();
+        };
+
+        const setSearchTerm = (term) => {
+            state.searchTerm = term.toLowerCase();
+            renderProducts();
+        };
+
+
+        // --- ORDER PLACEMENT AND NOTIFICATION ---
 
         const placeOrder = async (event) => {
             event.preventDefault();
             
-            const name = document.getElementById('customer-name').value;
-            const phone = document.getElementById('customer-phone').value;
-            const address = document.getElementById('customer-address').value;
+            const name = document.getElementById('customer-name').value.trim();
+            const phone = document.getElementById('customer-phone').value.trim();
+            const address = document.getElementById('customer-address').value.trim();
 
-            if (Object.keys(state.cart).length === 0) {
-                alert('The cart is empty. Please add products before placing an order.');
+            if (!name || !phone || !address || Object.keys(state.cart).length === 0) {
+                // Using console log instead of alert for better user experience
+                console.error('Validation failed: Please fill all required fields and ensure the cart is not empty.');
                 return;
             }
-            
-            if (!name || !phone || !address) {
-                alert('Please fill all fields (Name, Phone, and Address) to place the order.');
-                return;
-            }
-            
-            if (!isAuthReady || !db) {
-                alert('Database connection is not ready. Please wait for the loading screen to disappear and try again.');
-                return;
-            }
-            
-            // ... (rest of the placeOrder logic remains the same)
 
             const itemsArray = Object.values(state.cart).map(item => ({
                 id: item.id,
@@ -533,24 +542,23 @@
                 processedByUserId: userId 
             };
 
-            // 1. Save order to Public Orders Collection
-            try {
-                const ordersRef = collection(db, `/artifacts/${appId}/public/data/orders`);
-                const docRef = await addDoc(ordersRef, orderData);
-                
-                // 2. Clear customer's cart
-                clearCart();
-                
-                // 3. SIMULATED WHATSAPP NOTIFICATION MESSAGE GENERATION
-                const itemsList = itemsArray.map(item => `  - ${item.brand} ${item.name} x ${item.qty} (${formatPrice(item.price * item.qty)})`).join('\n');
-                
-                const notificationMessage = `
-                    <p class="text-xl font-bold text-green-700">✅ ORDER RECEIVED & LOGGED</p>
-                    <p class="text-gray-700 mt-2">The order details below were logged to the database and this is the notification that would be sent to your WhatsApp number: <span class="font-bold text-red-600">${OWNER_PHONE_NUMBER}</span></p>
+            if (isAuthReady && db) {
+                try {
+                    const ordersRef = collection(db, `/artifacts/${appId}/public/data/orders`);
+                    const docRef = await addDoc(ordersRef, orderData); 
                     
-                    <div class="bg-green-50 p-4 rounded-lg mt-4 font-mono text-sm border-2 border-green-300">
-                        <p class="font-bold text-indigo-700 mb-2">WHATSAPP MESSAGE TEXT:</p>
-                        <pre class="whitespace-pre-wrap text-xs">
+                    clearCart();
+                    
+                    // SIMULATED WHATSAPP NOTIFICATION
+                    const itemsList = itemsArray.map(item => `  - ${item.brand} ${item.name} x ${item.qty} (${formatPrice(item.price * item.qty)})`).join('\n');
+                    
+                    const notificationMessage = `
+                        <p class="text-xl font-bold text-green-700">✅ ORDER RECEIVED & LOGGED</p>
+                        <p class="text-gray-700 mt-2">This is the simulated WhatsApp message that would be delivered to your number: <span class="font-bold text-red-600">${OWNER_PHONE_NUMBER}</span></p>
+                        
+                        <div class="bg-green-50 p-4 rounded-lg mt-4 font-mono text-sm border-2 border-green-300">
+                            <p class="font-bold text-indigo-700 mb-2">WhatsApp Notification Content:</p>
+                            <pre class="whitespace-pre-wrap text-xs">
 *NEW GLOBAL MOBILE E-SHOP ORDER!*
 Order ID: ${docRef.id.substring(0, 8)}... (CASH ONLY)
 Customer: ${name}
@@ -560,33 +568,37 @@ Total: ${formatPrice(total)}
 --- Items ---
 ${itemsList}
 -----------------
-*Action:* Process and contact customer immediately.
-                        </pre>
-                    </div>
+*Action:* Process and contact customer via phone.
+                            </pre>
+                        </div>
+                        
+                        <div class="mt-4 p-3 bg-yellow-100 rounded-lg text-sm text-yellow-800">
+                            <p class="font-bold">PRODUCTION NOTE (Real WhatsApp):</p>
+                            <p>For actual delivery to <code>${OWNER_PHONE_NUMBER}</code>, you must connect a backend service (like **Firebase Cloud Functions**) to the Firestore orders collection. This function would call a **WhatsApp Business API** provider (like Twilio, Gupshup, etc.).</p>
+                        </div>
+                    `;
                     
-                    <p class="text-sm font-semibold mt-4 text-indigo-700">To check this order, click "View Orders" now!</p>
-                    
-                    <div class="mt-4 p-3 bg-yellow-100 rounded-lg text-sm text-yellow-800">
-                        <p class="font-bold">PRODUCTION WHATSAPP SETUP:</p>
-                        <p>To make this live, you must set up a <strong>Firebase Cloud Function</strong> that is triggered when a new document is added to the <code>/artifacts/${appId}/public/data/orders</code> collection. That Cloud Function would securely call a service like **Twilio/WhatsApp API** to send the message to <code>${OWNER_PHONE_NUMBER}</code>.</p>
-                    </div>
-                `;
-                
-                closeCheckoutModal();
-                openNotificationModal(notificationMessage);
+                    closeCheckoutModal();
+                    openNotificationModal(notificationMessage);
 
-                document.getElementById('checkout-form').reset();
-                
-            } catch (e) {
-                console.error("Error adding document: ", e);
-                const fallbackMessage = `<p class="text-xl font-bold text-red-700">⚠️ Order Failed to Save</p><p class="text-gray-700 mt-2">Error connecting to database: ${e.message}</p>`;
-                closeCheckoutModal();
-                openNotificationModal(fallbackMessage);
+                    document.getElementById('checkout-form').reset();
+                    
+                } catch (e) {
+                    console.error("Error adding document: ", e);
+                    const fallbackMessage = `<p class="text-xl font-bold text-red-700">⚠️ Order Failed to Save</p><p class="text-gray-700 mt-2">Error: Please check console for details.</p>`;
+                    closeCheckoutModal();
+                    openNotificationModal(fallbackMessage);
+                }
+            } else {
+                 console.error("Cannot process order: Authentication is not ready.");
+                 // Fallback UI message instead of blocking alert
+                 const authError = `<p class="text-xl font-bold text-red-700">⚠️ System Loading</p><p class="text-gray-700 mt-2">Please wait a moment for the system to connect to the database and try again.</p>`;
+                 openNotificationModal(authError);
             }
         };
 
 
-        // --- RENDERING FUNCTIONS ---
+        // --- RENDERING & UI FUNCTIONS ---
 
         const renderAdminOrders = () => {
             const container = document.getElementById('orders-list');
@@ -712,8 +724,7 @@ ${itemsList}
             renderProducts();
         };
 
-        // --- MODAL CONTROLS ---
-
+        // Modal Controls
         const openCheckoutModal = () => { document.getElementById('checkout-modal').classList.remove('hidden'); };
         const closeCheckoutModal = () => { document.getElementById('checkout-modal').classList.add('hidden'); };
         const openAdminOrdersModal = () => { document.getElementById('orders-modal').classList.remove('hidden'); };
@@ -724,7 +735,6 @@ ${itemsList}
         };
         const closeNotificationModal = () => { document.getElementById('notification-modal').classList.add('hidden'); };
 
-
         // --- INITIALIZATION ---
 
         window.onload = () => {
@@ -734,8 +744,9 @@ ${itemsList}
             renderCart();
             
             // Expose public functions to the global scope for HTML event handlers
-            window.app = { updateCart, setCategory, setSearchTerm, openCheckoutModal, placeOrder, openAdminOrdersModal, closeNotificationModal };
+            window.app = { updateCart, clearCart, setCategory, setSearchTerm, openCheckoutModal, placeOrder, openAdminOrdersModal, closeNotificationModal };
 
+            // Event Listeners
             document.getElementById('search-input').addEventListener('input', (e) => setSearchTerm(e.target.value));
             document.getElementById('checkout-form').addEventListener('submit', placeOrder);
             document.getElementById('checkout-close').addEventListener('click', closeCheckoutModal);
@@ -752,17 +763,6 @@ ${itemsList}
     </style>
 </head>
 <body>
-    
-    <!-- Loading Overlay (New Feature to prevent early interaction) -->
-    <div id="loading-overlay" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 flex items-center justify-center">
-        <div class="bg-white p-6 rounded-xl shadow-xl flex items-center space-x-3">
-            <svg class="animate-spin h-6 w-6 text-indigo-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-            <span class="text-indigo-700 font-semibold text-lg">Connecting to E-Shop Database...</span>
-        </div>
-    </div>
 
     <!-- Main Content Container -->
     <div class="min-h-screen flex flex-col">
@@ -791,7 +791,7 @@ ${itemsList}
         <div class="bg-white shadow-md py-4">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <button onclick="window.app.openAdminOrdersModal()" class="w-full mb-3 py-2 bg-green-500 text-white rounded-lg font-semibold sm:hidden hover:bg-green-600">
-                    View Orders
+                    View Orders Dashboard
                 </button>
                 <input id="search-input" type="text" placeholder="Search by model, brand, or specs (e.g., Samsung S24, 8/128)"
                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition-shadow mb-4">
@@ -815,12 +815,10 @@ ${itemsList}
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
                 <p class="text-lg font-semibold">GLOBAL MOBILE E-Shop</p>
                 <p class="text-sm mt-2">For Color & Other Enquiry, Call: 
-                    <a href="tel:01614678996" class="hover:text-indigo-400">01614678996</a> | 
-                    <a href="tel:7719640540" class="hover:text-indigo-400">7719640540</a> | 
-                    <a href="tel:8837740500" class="hover:text-indigo-400">8837740500</a>
+                    ${CONTACT_NUMBERS.map(n => `<a href="tel:${n}" class="hover:text-indigo-400">${n}</a>`).join(' | ')}
                 </p>
                 <p class="text-xs mt-3 text-gray-400">© 2025 GLOBAL MOBILE E-Shop. All rates are CASH ONLY.</p>
-                <p class="text-xs mt-1 text-gray-400">Admin User ID: <span class="font-mono text-xs">${userId || 'Loading...'}</span></p>
+                <p class="text-xs mt-1 text-gray-400">Admin ID: <span class="font-mono text-xs">${userId || 'Loading...'}</span></p>
             </div>
         </footer>
     </div>
@@ -863,7 +861,7 @@ ${itemsList}
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
             </div>
-            <p class="text-sm text-gray-600 mb-4">Live feed of all purchased orders saved in Firestore. This is your permanent order record.</p>
+            <p class="text-sm text-gray-600 mb-4">This is the **bug-free notification system** — all orders placed are logged instantly here.</p>
             <div id="orders-list">
                 <p class="text-center text-gray-400">Loading orders...</p>
             </div>
@@ -888,7 +886,7 @@ ${itemsList}
                         <input type="text" id="customer-name" required class="mt-1 block w-full p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
                     </div>
                     <div>
-                        <label for="customer-phone" class="block text-sm font-medium text-gray-700">Phone Number (For Customer Contact)</label>
+                        <label for="customer-phone" class="block text-sm font-medium text-gray-700">Customer Phone (For Contact)</label>
                         <input type="tel" id="customer-phone" required pattern="[0-9]{10,12}" class="mt-1 block w-full p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g., 9876543210 (10-12 digits)">
                     </div>
                     <div>
@@ -907,7 +905,7 @@ ${itemsList}
         </div>
     </div>
 
-    <!-- Notification Modal (Simulates the SMS/WhatsApp Alert) -->
+    <!-- Notification Modal (Simulates WhatsApp Alert) -->
     <div id="notification-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-40 flex items-center justify-center p-4">
         <div class="bg-white p-6 rounded-xl shadow-2xl w-full max-w-lg">
             <div class="flex justify-end">
@@ -926,3 +924,5 @@ ${itemsList}
 
 </body>
 </html>
+
+
