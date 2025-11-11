@@ -9,17 +9,21 @@
         // Firebase imports for persistence (mandatory for e-commerce apps)
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection, addDoc, serverTimestamp, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection, addDoc, serverTimestamp, setLogLevel, query } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // IMPORTANT: Global variables for Canvas environment
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
         const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
         const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        
+        // OWNER'S WHATSAPP NUMBER (Used for simulation and production setup reference)
+        const OWNER_PHONE_NUMBER = "9888888262";
 
         let db;
         let auth;
         let userId = null;
         let isAuthReady = false;
+        let orders = [];
 
         let state = {
             products: [],
@@ -355,10 +359,15 @@
         ];
         state.products = RAW_PRODUCT_DATA;
 
-        // Utility to format price
+        // Utility functions
         const formatPrice = (price) => `₹${price.toLocaleString('en-IN')}`;
+        const formatDate = (timestamp) => {
+            if (!timestamp) return 'N/A';
+            const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+            return date.toLocaleString();
+        };
 
-        // --- FIREBASE INITIALIZATION AND AUTH ---
+        // --- FIREBASE INITIALIZATION AND LISTENERS ---
         const initFirebase = async () => {
             try {
                 if (Object.keys(firebaseConfig).length === 0) {
@@ -379,9 +388,9 @@
                 onAuthStateChanged(auth, (user) => {
                     if (user) {
                         userId = user.uid;
-                        console.log(`Authenticated with userId: ${userId}`);
                         isAuthReady = true;
                         setupCartListener();
+                        setupOrdersListener(); 
                     } else {
                         console.log("No user signed in. Using anonymous ID.");
                     }
@@ -392,11 +401,8 @@
             }
         };
 
-        // --- FIREBASE CART FUNCTIONS ---
-
         const getCartDocRef = () => {
             if (!userId) return null;
-            // Private collection for user's cart
             return doc(db, `/artifacts/${appId}/users/${userId}/carts`, 'current');
         };
 
@@ -416,11 +422,31 @@
                 console.error("Error listening to cart:", error);
             });
         };
+        
+        const setupOrdersListener = () => {
+            if (!isAuthReady || !userId || !db) return;
+            const ordersRef = collection(db, `/artifacts/${appId}/public/data/orders`);
+            const q = query(ordersRef); 
+            
+            onSnapshot(q, (snapshot) => {
+                orders = [];
+                snapshot.forEach(doc => {
+                    orders.push({ id: doc.id, ...doc.data() });
+                });
+                orders.sort((a, b) => {
+                    const timeA = a.orderDate?.toMillis() || 0;
+                    const timeB = b.orderDate?.toMillis() || 0;
+                    return timeB - timeA;
+                });
+                renderAdminOrders();
+            }, (error) => {
+                console.error("Error listening to orders:", error);
+            });
+        };
 
         const saveCart = async () => {
             if (!isAuthReady || !userId || !db) {
-                console.warn("Cannot save cart: Authentication not ready.");
-                renderCart(); // Still render to local state even if we can't save
+                renderCart();
                 return;
             }
             try {
@@ -431,54 +457,139 @@
             }
         };
 
-        // --- STATE MODIFIERS ---
+        // --- ORDER PROCESSING AND NOTIFICATION ---
 
-        const updateCart = (productId, quantityChange) => {
-            const currentQty = state.cart[productId] ? state.cart[productId].qty : 0;
-            const newQty = currentQty + quantityChange;
+        const placeOrder = async (event) => {
+            event.preventDefault();
+            
+            const name = document.getElementById('customer-name').value;
+            const phone = document.getElementById('customer-phone').value;
+            const address = document.getElementById('customer-address').value;
 
-            if (newQty > 0) {
-                const product = state.products.find(p => p.id === productId);
-                state.cart[productId] = { ...product, qty: newQty };
-            } else {
-                delete state.cart[productId];
+            if (!name || !phone || !address || Object.keys(state.cart).length === 0) {
+                alert('Please fill all fields and ensure the cart is not empty.');
+                return;
             }
-            saveCart();
+
+            const itemsArray = Object.values(state.cart).map(item => ({
+                id: item.id,
+                name: item.name,
+                brand: item.brand,
+                price: item.price,
+                qty: item.qty
+            }));
+
+            const total = itemsArray.reduce((sum, item) => sum + (item.price * item.qty), 0);
+            
+            const orderData = {
+                customerName: name,
+                customerPhone: phone,
+                shippingAddress: address,
+                items: itemsArray,
+                totalAmount: total,
+                orderDate: serverTimestamp(),
+                status: 'Pending',
+                processedByUserId: userId 
+            };
+
+            // 1. Save order to Public Orders Collection (Trigger point for real WhatsApp/SMS integration)
+            if (isAuthReady && db) {
+                try {
+                    const ordersRef = collection(db, `/artifacts/${appId}/public/data/orders`);
+                    const docRef = await addDoc(ordersRef, orderData);
+                    
+                    // 2. Clear customer's cart
+                    clearCart();
+                    
+                    // 3. SIMULATED WHATSAPP NOTIFICATION MESSAGE GENERATION
+                    const itemsList = itemsArray.map(item => `  - ${item.brand} ${item.name} x ${item.qty} (${formatPrice(item.price * item.qty)})`).join('\n');
+                    
+                    const notificationMessage = `
+                        <p class="text-xl font-bold text-green-700">✅ ORDER RECEIVED & LOGGED</p>
+                        <p class="text-gray-700 mt-2">The order details below were logged to the database and this is the notification that would be sent to your number: <span class="font-bold text-red-600">${OWNER_PHONE_NUMBER}</span></p>
+                        
+                        <div class="bg-green-50 p-4 rounded-lg mt-4 font-mono text-sm border-2 border-green-300">
+                            <p class="font-bold text-indigo-700 mb-2">WHATSAPP MESSAGE TEXT:</p>
+                            <pre class="whitespace-pre-wrap text-xs">
+*NEW GLOBAL MOBILE E-SHOP ORDER!*
+Order ID: ${docRef.id.substring(0, 8)}... (CASH ONLY)
+Customer: ${name}
+Phone: ${phone}
+Total: ${formatPrice(total)}
+
+--- Items ---
+${itemsList}
+-----------------
+*Action:* Process and contact customer immediately.
+                            </pre>
+                        </div>
+                        
+                        <p class="text-sm font-semibold mt-4 text-indigo-700">To check this order, click "View Orders" now!</p>
+                        
+                        <div class="mt-4 p-3 bg-yellow-100 rounded-lg text-sm text-yellow-800">
+                            <p class="font-bold">PRODUCTION WHATSAPP SETUP:</p>
+                            <p>To make this live, you must set up a <strong>Firebase Cloud Function</strong> that is triggered when a new document is added to the <code>/artifacts/${appId}/public/data/orders</code> collection. That Cloud Function would securely call a service like **Twilio/WhatsApp API** to send the message to <code>${OWNER_PHONE_NUMBER}</code>.</p>
+                        </div>
+                    `;
+                    
+                    closeCheckoutModal();
+                    openNotificationModal(notificationMessage);
+
+                    document.getElementById('checkout-form').reset();
+                    
+                } catch (e) {
+                    console.error("Error adding document: ", e);
+                    const fallbackMessage = `<p class="text-xl font-bold text-red-700">⚠️ Order Failed to Save</p><p class="text-gray-700 mt-2">Error connecting to database: ${e.message}</p>`;
+                    closeCheckoutModal();
+                    openNotificationModal(fallbackMessage);
+                }
+            } else {
+                 alert("Cannot process order: Database connection is not ready. Please refresh the page and try again.");
+            }
         };
 
-        const clearCart = () => {
-            state.cart = {};
-            saveCart();
+
+        // --- RENDERING FUNCTIONS (Product/Cart/Admin unchanged) ---
+
+        const renderAdminOrders = () => {
+            const container = document.getElementById('orders-list');
+            
+            if (orders.length === 0) {
+                container.innerHTML = '<p class="text-center text-gray-500 py-10">No orders received yet. Place an order to test the system!</p>';
+                return;
+            }
+
+            container.innerHTML = orders.map(order => {
+                const itemsList = order.items.map(item => 
+                    `<li class="text-xs text-gray-700 ml-4 list-disc">${item.brand} ${item.name} x ${item.qty} (${formatPrice(item.price * item.qty)})</li>`
+                ).join('');
+
+                return `
+                    <div class="bg-gray-50 p-4 border border-gray-200 rounded-lg shadow-sm mb-4">
+                        <div class="flex justify-between items-center border-b pb-2 mb-2">
+                            <span class="text-sm font-bold text-indigo-700">Order ID: ${order.id.substring(0, 8)}...</span>
+                            <span class="text-sm font-semibold text-red-600">${formatPrice(order.totalAmount)}</span>
+                        </div>
+                        <p class="text-sm"><strong>Customer:</strong> ${order.customerName} (${order.customerPhone})</p>
+                        <p class="text-xs text-gray-600"><strong>Date:</strong> ${formatDate(order.orderDate)}</p>
+                        <p class="text-xs text-gray-600 mb-2"><strong>Status:</strong> <span class="text-green-600 font-bold">${order.status}</span></p>
+                        <p class="text-sm font-semibold mt-2">Items:</p>
+                        <ul class="text-xs space-y-1">${itemsList}</ul>
+                    </div>
+                `;
+            }).join('');
         };
-
-        const setCategory = (category) => {
-            state.currentCategory = category;
-            state.searchTerm = '';
-            document.getElementById('search-input').value = '';
-            renderProducts();
-            renderCategories();
-        };
-
-        const setSearchTerm = (term) => {
-            state.searchTerm = term.toLowerCase();
-            renderProducts();
-        };
-
-
-        // --- RENDERING FUNCTIONS ---
 
         const getFilteredProducts = () => {
             return state.products.filter(product => {
                 const matchesCategory = state.currentCategory === 'All Products' || product.category === state.currentCategory;
                 const matchesSearch = product.name.toLowerCase().includes(state.searchTerm) || product.brand.toLowerCase().includes(state.searchTerm) || (product.specs && product.specs.toLowerCase().includes(state.searchTerm));
                 return matchesCategory && matchesSearch;
-            }).sort((a, b) => a.price - b.price); // Sort by price ascending
+            }).sort((a, b) => a.price - b.price);
         };
 
         const renderCategories = () => {
-            // Include main categories and then the specific types
             const productCategories = ['All Products', 'Mobile Phone', 'Accessory', 'Smart Watch', 'Audio', 'Feature Phone', 'Tablet', 'LED TV', 'TV/Smart Device'];
-            
             const container = document.getElementById('category-filter');
             container.innerHTML = productCategories.map(cat => `
                 <button onclick="window.app.setCategory('${cat}')"
@@ -550,7 +661,6 @@
                  cartItemsContainer.innerHTML = '<p class="text-gray-500 text-center py-8">Your cart is empty. Start shopping!</p>';
             }
 
-
             cartTotalElement.textContent = formatPrice(total);
             cartCountElement.textContent = items.length;
 
@@ -562,108 +672,20 @@
                 checkoutButton.disabled = true;
             }
 
-            renderProducts(); // Re-render product grid to update cart badges
+            renderProducts();
         };
 
-        // --- CHECKOUT & ORDER FUNCTIONS ---
+        // --- MODAL CONTROLS ---
 
-        const openCheckoutModal = () => {
-            document.getElementById('checkout-modal').classList.remove('hidden');
-        };
-
-        const closeCheckoutModal = () => {
-            document.getElementById('checkout-modal').classList.add('hidden');
-        };
-
+        const openCheckoutModal = () => { document.getElementById('checkout-modal').classList.remove('hidden'); };
+        const closeCheckoutModal = () => { document.getElementById('checkout-modal').classList.add('hidden'); };
+        const openAdminOrdersModal = () => { document.getElementById('orders-modal').classList.remove('hidden'); };
+        const closeAdminOrdersModal = () => { document.getElementById('orders-modal').classList.add('hidden'); };
         const openNotificationModal = (message) => {
-            const notifModal = document.getElementById('notification-modal');
             document.getElementById('notification-content').innerHTML = message;
-            notifModal.classList.remove('hidden');
+            document.getElementById('notification-modal').classList.remove('hidden');
         };
-
-        const closeNotificationModal = () => {
-            document.getElementById('notification-modal').classList.add('hidden');
-        };
-
-        const placeOrder = async (event) => {
-            event.preventDefault();
-            
-            const name = document.getElementById('customer-name').value;
-            const phone = document.getElementById('customer-phone').value;
-            const address = document.getElementById('customer-address').value;
-
-            if (!name || !phone || !address || Object.keys(state.cart).length === 0) {
-                alert('Please fill all fields and ensure the cart is not empty.');
-                return;
-            }
-
-            const itemsArray = Object.values(state.cart).map(item => ({
-                id: item.id,
-                name: item.name,
-                brand: item.brand,
-                price: item.price,
-                qty: item.qty
-            }));
-
-            const total = itemsArray.reduce((sum, item) => sum + (item.price * item.qty), 0);
-            
-            const orderData = {
-                customerName: name,
-                customerPhone: phone,
-                shippingAddress: address,
-                items: itemsArray,
-                totalAmount: total,
-                orderDate: serverTimestamp(),
-                status: 'Pending',
-                processedByUserId: userId 
-            };
-
-            // 1. Save order to Public Orders Collection
-            if (isAuthReady && db) {
-                try {
-                    const ordersRef = collection(db, `/artifacts/${appId}/public/data/orders`);
-                    const docRef = await addDoc(ordersRef, orderData);
-                    console.log("Order placed and saved with ID:", docRef.id);
-                    
-                    // 2. Clear customer's cart after successful placement
-                    clearCart();
-                    
-                    // 3. Simulate SMS/WhatsApp Notification (The required feature)
-                    const itemsList = itemsArray.map(item => `  - ${item.brand} ${item.name} x ${item.qty} (${formatPrice(item.price * item.qty)})`).join('\n');
-                    const notificationMessage = `
-                        <p class="text-xl font-bold text-indigo-700">🔔 NEW PURCHASE NOTIFICATION 🔔</p>
-                        <p class="text-gray-700 mt-2">Simulated alert for **GLOBAL MOBILE E-Shop**</p>
-                        <div class="bg-gray-100 p-4 rounded-lg mt-4 font-mono text-sm">
-                            <p class="font-bold text-red-600 mb-2">Order ID: ${docRef.id} - CASH ONLY</p>
-                            <p><strong>Customer Name:</strong> ${name}</p>
-                            <p><strong>Phone to Contact:</strong> ${phone}</p>
-                            <p class="mt-2 font-bold">--- PURCHASING LIST ---</p>
-                            <pre class="whitespace-pre-wrap text-xs">${itemsList}</pre>
-                            <p class="mt-2 font-bold text-lg text-indigo-700">TOTAL SALE: ${formatPrice(total)}</p>
-                        </div>
-                        <p class="text-xs text-gray-500 mt-4">This message simulates the real-time notification you would receive on your mentioned phone number.</p>
-                    `;
-                    
-                    closeCheckoutModal();
-                    openNotificationModal(notificationMessage);
-
-                    // Clear form
-                    document.getElementById('checkout-form').reset();
-                    
-                } catch (e) {
-                    console.error("Error adding document: ", e);
-                    // Fallback visual feedback if Firestore fails
-                    const fallbackMessage = `
-                        <p class="text-xl font-bold text-red-700">⚠️ Order Failed to Save</p>
-                        <p class="text-gray-700 mt-2">Error connecting to database. Please check console.</p>
-                    `;
-                    closeCheckoutModal();
-                    openNotificationModal(fallbackMessage);
-                }
-            } else {
-                 alert("Cannot process order: Authentication not ready. Please refresh the page or wait a moment and try again.");
-            }
-        };
+        const closeNotificationModal = () => { document.getElementById('notification-modal').classList.add('hidden'); };
 
 
         // --- INITIALIZATION ---
@@ -675,12 +697,13 @@
             renderCart();
             
             // Expose public functions to the global scope for HTML event handlers
-            window.app = { updateCart, setCategory, setSearchTerm, openCheckoutModal, placeOrder };
+            window.app = { updateCart, setCategory, setSearchTerm, openCheckoutModal, placeOrder, openAdminOrdersModal };
 
             document.getElementById('search-input').addEventListener('input', (e) => setSearchTerm(e.target.value));
             document.getElementById('checkout-form').addEventListener('submit', placeOrder);
             document.getElementById('checkout-close').addEventListener('click', closeCheckoutModal);
             document.getElementById('notification-close').addEventListener('click', closeNotificationModal);
+            document.getElementById('orders-close').addEventListener('click', closeAdminOrdersModal);
         };
     </script>
     <style>
@@ -701,7 +724,10 @@
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
                 <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-wider">GLOBAL MOBILE E-Shop</h1>
                 <div class="flex items-center space-x-3">
-                    <span class="text-xs font-light text-indigo-200 hidden sm:inline">Jai shree Krishna | Jai mata di 🙏🏻 | Updated: 07/11/2025</span>
+                    <span class="text-xs font-light text-indigo-200 hidden sm:inline">Owner WhatsApp Target: 9888888262 | Jai mata di 🙏🏻</span>
+                    <button onclick="window.app.openAdminOrdersModal()" class="text-sm font-semibold px-3 py-1 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors shadow-md hidden sm:block">
+                        View Orders
+                    </button>
                     <div class="relative">
                         <button onclick="document.getElementById('cart-sidebar').classList.toggle('translate-x-full')" 
                                 class="p-2 rounded-full bg-indigo-600 text-white hover:bg-indigo-500 transition-colors shadow-md">
@@ -716,6 +742,9 @@
         <!-- Search and Filter Bar -->
         <div class="bg-white shadow-md py-4">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <button onclick="window.app.openAdminOrdersModal()" class="w-full mb-3 py-2 bg-green-500 text-white rounded-lg font-semibold sm:hidden hover:bg-green-600">
+                    View Orders
+                </button>
                 <input id="search-input" type="text" placeholder="Search by model, brand, or specs (e.g., Samsung S24, 8/128)"
                        class="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition-shadow mb-4">
                 
@@ -758,7 +787,7 @@
         </div>
         
         <div id="cart-items" class="py-4 divide-y divide-gray-100">
-            <p class="text-gray-500 text-center py-8">Your cart is empty.</p>
+            <p class="text-gray-500 text-center py-8">Your cart is empty. Start shopping!</p>
         </div>
 
         <div class="border-t border-indigo-200 pt-4 mt-auto">
@@ -776,6 +805,23 @@
             </button>
         </div>
     </div>
+    
+    <!-- Admin Orders Modal (New Feature) -->
+    <div id="orders-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-30 flex items-center justify-center p-4">
+        <div class="bg-white p-6 rounded-xl shadow-2xl w-full max-w-2xl h-5/6 overflow-y-auto">
+            <div class="flex justify-between items-center border-b pb-3 mb-4">
+                <h3 class="text-2xl font-bold text-green-700">📦 Real-Time Orders Dashboard</h3>
+                <button id="orders-close" class="text-gray-500 hover:text-gray-800 text-lg">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <p class="text-sm text-gray-600 mb-4">Live feed of all purchased orders saved in Firestore. This is your permanent order record.</p>
+            <div id="orders-list">
+                <p class="text-center text-gray-400">Loading orders...</p>
+            </div>
+        </div>
+    </div>
+
 
     <!-- Checkout Modal (For Customer Details) -->
     <div id="checkout-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-30 flex items-center justify-center p-4">
@@ -794,7 +840,7 @@
                         <input type="text" id="customer-name" required class="mt-1 block w-full p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
                     </div>
                     <div>
-                        <label for="customer-phone" class="block text-sm font-medium text-gray-700">Phone Number (For Notification)</label>
+                        <label for="customer-phone" class="block text-sm font-medium text-gray-700">Phone Number (For Customer Contact)</label>
                         <input type="tel" id="customer-phone" required pattern="[0-9]{10,12}" class="mt-1 block w-full p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g., 9876543210 (10-12 digits)">
                     </div>
                     <div>
@@ -824,8 +870,8 @@
             <div id="notification-content" class="py-4">
                 <!-- Notification message rendered here -->
             </div>
-            <button onclick="closeNotificationModal()" class="mt-4 w-full bg-green-600 text-white py-2 rounded-lg font-semibold hover:bg-green-700 transition-colors">
-                CLOSE (View My Shop Owner Panel)
+            <button onclick="window.app.closeNotificationModal(); window.app.openAdminOrdersModal();" class="mt-4 w-full bg-green-600 text-white py-2 rounded-lg font-semibold hover:bg-green-700 transition-colors">
+                GO TO ORDERS DASHBOARD
             </button>
         </div>
     </div>
